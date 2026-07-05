@@ -1,0 +1,929 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ESP32 Fingerprint Portal</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:       #0a0a14;
+    --surface:  #12121e;
+    --card:     #1a1a2e;
+    --border:   #2a2a44;
+    --cyan:     #00e5ff;
+    --green:    #00e676;
+    --red:      #ff1744;
+    --amber:    #ffab40;
+    --purple:   #ce93d8;
+    --gray:     #78909c;
+    --lgray:    #b0bec5;
+    --white:    #eceff1;
+    --dkcyan:   #00838f;
+    --dkgreen:  #1b5e20;
+    --dkred:    #b71c1c;
+    --dkamber:  #e65100;
+  }
+
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--white);
+    min-height: 100vh;
+  }
+
+  /* ── Top bar ────────────────────────────── */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 0 1.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 56px;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+  .logo { display: flex; align-items: center; gap: 10px; }
+  .logo-icon {
+    width: 32px; height: 32px;
+    background: var(--cyan);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .logo-icon svg { width: 18px; height: 18px; }
+  .logo h1 { font-size: 1rem; font-weight: 600; color: var(--white); }
+  .logo span { color: var(--cyan); }
+
+  .ws-status {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 0.8rem; color: var(--gray);
+  }
+  .ws-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--red); transition: background 0.3s;
+  }
+  .ws-dot.connected { background: var(--green); }
+
+  /* ── Layout ─────────────────────────────── */
+  .layout {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 1.5rem;
+    display: grid;
+    grid-template-columns: 280px 1fr;
+    gap: 1.25rem;
+  }
+  @media (max-width: 800px) {
+    .layout { grid-template-columns: 1fr; }
+  }
+
+  /* ── Cards ──────────────────────────────── */
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.25rem;
+  }
+  .card-title {
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--gray);
+    margin-bottom: 1rem;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .card-title svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+  /* ── Metric chips ────────────────────────── */
+  .metrics {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 1rem;
+  }
+  .metric {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .metric-label { font-size: 0.7rem; color: var(--gray); margin-bottom: 3px; }
+  .metric-value { font-size: 1.2rem; font-weight: 700; color: var(--white); }
+  .metric-value.cyan   { color: var(--cyan);   }
+  .metric-value.green  { color: var(--green);  }
+  .metric-value.amber  { color: var(--amber);  }
+  .metric-value.red    { color: var(--red);    }
+
+  /* ── Status rows ────────────────────────── */
+  .status-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.85rem;
+  }
+  .status-row:last-child { border-bottom: none; }
+  .status-label { color: var(--gray); }
+  .status-val   { color: var(--white); font-weight: 500; }
+  .badge {
+    display: inline-flex; align-items: center;
+    padding: 2px 10px; border-radius: 20px;
+    font-size: 0.72rem; font-weight: 700;
+    letter-spacing: 0.05em;
+  }
+  .badge.ok     { background: #0d2e14; color: var(--green); border: 1px solid #1b5e20; }
+  .badge.fail   { background: #2e0d0d; color: var(--red);   border: 1px solid var(--dkred); }
+  .badge.warn   { background: #2e1e00; color: var(--amber); border: 1px solid var(--dkamber); }
+  .badge.idle   { background: #1a1a2e; color: var(--cyan);  border: 1px solid var(--dkcyan); }
+
+  /* ── Connect panel ──────────────────────── */
+  .connect-panel { margin-bottom: 1rem; }
+  .connect-row {
+    display: flex; gap: 8px; margin-bottom: 8px;
+  }
+  input[type="text"] {
+    flex: 1;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--white);
+    padding: 8px 12px;
+    font-size: 0.85rem;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  input[type="text"]:focus { border-color: var(--cyan); }
+  input[type="number"] {
+    width: 72px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--white);
+    padding: 8px 10px;
+    font-size: 0.85rem;
+    outline: none;
+  }
+  input[type="number"]:focus { border-color: var(--amber); }
+
+  /* ── Buttons ────────────────────────────── */
+  button {
+    cursor: pointer;
+    border: none;
+    border-radius: 8px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    padding: 8px 16px;
+    transition: opacity 0.15s, transform 0.1s;
+    white-space: nowrap;
+  }
+  button:active { transform: scale(0.97); }
+  button:disabled { opacity: 0.35; cursor: not-allowed; }
+
+  .btn-cyan   { background: var(--cyan);   color: #000; }
+  .btn-green  { background: var(--green);  color: #000; }
+  .btn-red    { background: var(--red);    color: #fff; }
+  .btn-amber  { background: var(--amber);  color: #000; }
+  .btn-gray   { background: var(--border); color: var(--white); }
+  .btn-ghost  {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--gray);
+  }
+  .btn-ghost:hover { border-color: var(--cyan); color: var(--cyan); }
+  .btn-full { width: 100%; margin-top: 8px; padding: 10px; font-size: 0.9rem; }
+
+  /* ── Enroll section ─────────────────────── */
+  .enroll-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 1rem;
+    margin-bottom: 1rem;
+  }
+  .enroll-title {
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    color: var(--amber);
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+  .enroll-row { display: flex; gap: 8px; align-items: center; }
+  .enroll-hint {
+    font-size: 0.75rem;
+    color: var(--gray);
+    margin-top: 6px;
+    line-height: 1.5;
+  }
+
+  /* ── Progress steps ─────────────────────── */
+  .steps {
+    display: flex; gap: 8px; margin: 12px 0;
+  }
+  .step {
+    flex: 1; height: 6px; border-radius: 3px;
+    background: var(--border); transition: background 0.4s;
+  }
+  .step.done   { background: var(--green); }
+  .step.active { background: var(--amber); }
+
+  /* ── Fingerprint display ─────────────────── */
+  .fp-display {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 1.5rem 0;
+  }
+  .fp-svg { margin-bottom: 0.75rem; }
+  .fp-status-text {
+    font-size: 0.85rem;
+    color: var(--gray);
+    text-align: center;
+  }
+  .fp-status-text b { color: var(--white); }
+
+  /* ── Log table ──────────────────────────── */
+  .log-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.82rem;
+  }
+  .log-table th {
+    text-align: left;
+    padding: 6px 10px;
+    color: var(--gray);
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    border-bottom: 1px solid var(--border);
+  }
+  .log-table td {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    color: var(--lgray);
+  }
+  .log-table tr:last-child td { border-bottom: none; }
+  .log-table tr:hover td { background: var(--surface); }
+
+  /* ── Weather + BTC mini cards ────────────── */
+  .data-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 1.25rem;
+  }
+  .data-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+  }
+  .data-card-label {
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+  .data-card-value {
+    font-size: 1.6rem;
+    font-weight: 700;
+    line-height: 1;
+  }
+  .data-card-sub {
+    font-size: 0.75rem;
+    color: var(--gray);
+    margin-top: 4px;
+  }
+
+  /* ── Delete section ─────────────────────── */
+  .delete-row {
+    display: flex; gap: 8px; margin-top: 8px;
+  }
+
+  /* ── Toast notifications ─────────────────── */
+  #toast-container {
+    position: fixed;
+    bottom: 1.5rem; right: 1.5rem;
+    display: flex; flex-direction: column;
+    gap: 8px; z-index: 999;
+  }
+  .toast {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 16px;
+    font-size: 0.82rem;
+    color: var(--white);
+    max-width: 280px;
+    animation: slideIn 0.2s ease;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .toast.ok     { border-color: var(--green); }
+  .toast.warn   { border-color: var(--amber); }
+  .toast.error  { border-color: var(--red);   }
+  @keyframes slideIn {
+    from { transform: translateX(100%); opacity: 0; }
+    to   { transform: translateX(0);    opacity: 1; }
+  }
+
+  /* ── Pulse animation for scanning state ──── */
+  @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.4; } }
+  .pulsing { animation: pulse 1.2s infinite; }
+
+  /* ── Scrollable log ─────────────────────── */
+  .log-scroll {
+    max-height: 280px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+  .log-scroll::-webkit-scrollbar { width: 4px; }
+  .log-scroll::-webkit-scrollbar-track { background: transparent; }
+  .log-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  .section-gap { display: flex; flex-direction: column; gap: 1.25rem; }
+</style>
+</head>
+<body>
+
+<!-- ── HEADER ─────────────────────────────────── -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.5" stroke-linecap="round">
+        <path d="M12 2C8 2 5 5 5 9c0 3 1.5 5.5 3 7.5"/>
+        <path d="M12 2c4 0 7 3 7 7 0 3-1.5 5.5-3 7.5"/>
+        <path d="M9 9c0-1.66 1.34-3 3-3s3 1.34 3 3c0 2-1.5 3.5-3 5.5"/>
+        <circle cx="12" cy="20" r="1.5" fill="#000"/>
+      </svg>
+    </div>
+    <h1>ESP32 <span>Fingerprint</span> Portal</h1>
+  </div>
+  <div class="ws-status">
+    <div class="ws-dot" id="ws-dot"></div>
+    <span id="ws-label">Disconnected</span>
+  </div>
+</header>
+
+<!-- ── MAIN LAYOUT ────────────────────────────── -->
+<div class="layout">
+
+  <!-- LEFT SIDEBAR -->
+  <div class="section-gap">
+
+    <!-- Connect -->
+    <div class="card">
+      <div class="card-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+        WebSocket Connection
+      </div>
+      <div class="connect-panel">
+        <div class="connect-row">
+          <input type="text" id="ws-url"
+            placeholder="ws://192.168.x.x:81"
+            value="ws://192.168.43.1:81">
+          <button class="btn-cyan" onclick="connectWS()">Connect</button>
+        </div>
+        <div style="font-size:0.72rem;color:var(--gray);">
+          Find the IP on your ESP32 TFT display
+        </div>
+      </div>
+      <button class="btn-ghost btn-full" onclick="disconnectWS()">Disconnect</button>
+    </div>
+
+    <!-- Device status -->
+    <div class="card">
+      <div class="card-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+        Device Status
+      </div>
+      <div class="status-row">
+        <span class="status-label">WiFi</span>
+        <span id="st-wifi"><span class="badge fail">Offline</span></span>
+      </div>
+      <div class="status-row">
+        <span class="status-label">Signal</span>
+        <span class="status-val" id="st-rssi">---</span>
+      </div>
+      <div class="status-row">
+        <span class="status-label">IP Address</span>
+        <span class="status-val" id="st-ip">---</span>
+      </div>
+      <div class="status-row">
+        <span class="status-label">Sensor</span>
+        <span id="st-sensor"><span class="badge warn">Unknown</span></span>
+      </div>
+      <div class="status-row">
+        <span class="status-label">Mode</span>
+        <span id="st-mode"><span class="badge idle">---</span></span>
+      </div>
+      <div class="status-row">
+        <span class="status-label">Uptime</span>
+        <span class="status-val" id="st-uptime">---</span>
+      </div>
+      <div class="status-row">
+        <span class="status-label">Device time</span>
+        <span class="status-val" id="st-time">---</span>
+      </div>
+    </div>
+
+    <!-- Weather + BTC -->
+    <div class="card">
+      <div class="card-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4 4 0 003 15z"/></svg>
+        Live Data
+      </div>
+      <div class="data-grid">
+        <div class="data-card">
+          <div class="data-card-label" style="color:var(--cyan)">Weather</div>
+          <div class="data-card-value" id="wx-temp" style="color:var(--cyan)">--°C</div>
+          <div class="data-card-sub" id="wx-desc">---</div>
+          <div class="data-card-sub" id="wx-hum"></div>
+        </div>
+        <div class="data-card">
+          <div class="data-card-label" style="color:var(--amber)">Bitcoin</div>
+          <div class="data-card-value" id="btc-price" style="color:var(--amber)">$---</div>
+          <div class="data-card-sub" id="btc-chg">---</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- RIGHT MAIN PANEL -->
+  <div class="section-gap">
+
+    <!-- Metrics -->
+    <div class="card">
+      <div class="card-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+        Summary
+      </div>
+      <div class="metrics">
+        <div class="metric">
+          <div class="metric-label">Enrolled</div>
+          <div class="metric-value cyan" id="m-enrolled">--</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">Total scans</div>
+          <div class="metric-value" id="m-scans">0</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">Matched</div>
+          <div class="metric-value green" id="m-matched">0</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">Denied</div>
+          <div class="metric-value red" id="m-denied">0</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Enroll + Fingerprint display -->
+    <div class="card">
+      <div class="card-title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"/></svg>
+        Enroll Fingerprint
+      </div>
+
+      <div style="display:flex; gap:1.5rem;">
+
+        <!-- Left: controls -->
+        <div style="flex:1;">
+          <div class="enroll-panel">
+            <div class="enroll-title">New Enrolment</div>
+            <div class="enroll-row">
+              <span style="font-size:0.8rem;color:var(--gray);white-space:nowrap;">Slot ID:</span>
+              <input type="number" id="enroll-id" min="1" max="127" value="1">
+              <button class="btn-amber" id="btn-enroll" onclick="startEnroll()">Enroll</button>
+              <button class="btn-gray" id="btn-cancel" onclick="cancelEnroll()" disabled>Cancel</button>
+            </div>
+            <div class="enroll-hint">
+              Range: 1–127 &nbsp;·&nbsp; Place finger on sensor when prompted on TFT display.
+            </div>
+          </div>
+
+          <!-- Progress steps -->
+          <div style="margin-bottom:0.5rem;font-size:0.75rem;color:var(--gray);">Enroll progress</div>
+          <div class="steps">
+            <div class="step" id="step-0"></div>
+            <div class="step" id="step-1"></div>
+          </div>
+          <div style="font-size:0.78rem;color:var(--gray);margin-bottom:1rem;" id="step-msg">
+            Awaiting command...
+          </div>
+
+          <!-- Delete controls -->
+          <div class="enroll-panel">
+            <div class="enroll-title">Delete Fingerprint</div>
+            <div class="delete-row">
+              <input type="number" id="del-id" min="1" max="127" value="1" placeholder="ID">
+              <button class="btn-red" onclick="deleteOne()" style="flex:1;">Delete ID</button>
+            </div>
+            <button class="btn-ghost btn-full" onclick="deleteAll()"
+              style="margin-top:8px;color:var(--red);border-color:var(--dkred);">
+              ⚠ Delete ALL fingerprints
+            </button>
+          </div>
+        </div>
+
+        <!-- Right: fingerprint visualiser -->
+        <div style="width:140px;flex-shrink:0;">
+          <div class="fp-display">
+            <svg class="fp-svg" id="fp-svg" width="100" height="120" viewBox="0 0 100 120">
+              <!-- Fingerprint concentric arcs -->
+              <g id="fp-rings" stroke="#2a2a44" stroke-width="2" fill="none" stroke-linecap="round">
+                <path d="M50 110 Q10 90 10 55 Q10 15 50 10 Q90 15 90 55 Q90 90 50 110"/>
+                <path d="M50 100 Q20 83 20 55 Q20 22 50 18 Q80 22 80 55 Q80 83 50 100"/>
+                <path d="M50 90  Q30 76 30 55 Q30 29 50 26 Q70 29 70 55 Q70 76 50 90"/>
+                <path d="M50 80  Q38 68 38 55 Q38 36 50 34 Q62 36 62 55 Q62 68 50 80"/>
+                <path d="M50 70  Q44 62 44 55 Q44 44 50 42 Q56 44 56 55 Q56 62 50 70"/>
+                <circle cx="50" cy="55" r="4" fill="#2a2a44" stroke="none"/>
+              </g>
+              <!-- Scanning line -->
+              <line id="scan-line" x1="8" y1="55" x2="92" y2="55"
+                stroke="transparent" stroke-width="1.5" stroke-dasharray="4 3"/>
+            </svg>
+            <div class="fp-status-text" id="fp-status-text">
+              Waiting for<br>connection
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Event log -->
+    <div class="card">
+      <div class="card-title" style="justify-content:space-between;">
+        <div style="display:flex;align-items:center;gap:6px;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+          Event Log
+        </div>
+        <button class="btn-ghost" style="padding:4px 10px;font-size:0.72rem;"
+          onclick="clearLog()">Clear</button>
+      </div>
+      <div class="log-scroll">
+        <table class="log-table">
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Event</th>
+              <th>ID</th>
+              <th>Confidence</th>
+            </tr>
+          </thead>
+          <tbody id="log-body">
+            <tr>
+              <td colspan="4" style="color:var(--gray);text-align:center;padding:1.5rem;">
+                No events yet
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- TOAST CONTAINER -->
+<div id="toast-container"></div>
+
+<script>
+// ── State ──────────────────────────────────────────
+let ws       = null;
+let scanning = 0, matched = 0, denied = 0;
+let enrolling = false;
+let enrollStep = 0;
+
+const $ = id => document.getElementById(id);
+
+// ── Toast ─────────────────────────────────────────
+function toast(msg, type = 'ok') {
+  const t = document.createElement('div');
+  t.className = `toast ${type}`;
+  const icons = { ok:'✓', warn:'⚠', error:'✕' };
+  t.innerHTML = `<span style="font-size:1rem">${icons[type]||'•'}</span><span>${msg}</span>`;
+  $('toast-container').appendChild(t);
+  setTimeout(() => t.remove(), 3500);
+}
+
+// ── WebSocket ─────────────────────────────────────
+function connectWS() {
+  const url = $('ws-url').value.trim();
+  if (!url) return toast('Enter WebSocket URL', 'warn');
+  if (ws) ws.close();
+
+  ws = new WebSocket(url);
+
+  ws.onopen = () => {
+    $('ws-dot').classList.add('connected');
+    $('ws-label').textContent = 'Connected';
+    toast('Connected to ESP32', 'ok');
+    send({ cmd: 'get_status' });
+  };
+
+  ws.onclose = () => {
+    $('ws-dot').classList.remove('connected');
+    $('ws-label').textContent = 'Disconnected';
+    setFPIdle();
+    toast('Connection lost — retrying in 4s', 'warn');
+    setTimeout(connectWS, 4000);
+  };
+
+  ws.onerror = () => {
+    toast('WebSocket error', 'error');
+  };
+
+  ws.onmessage = e => {
+    try { handleMsg(JSON.parse(e.data)); }
+    catch(err) { console.warn('Parse error', err); }
+  };
+}
+
+function disconnectWS() {
+  if (ws) { ws.onclose = null; ws.close(); ws = null; }
+  $('ws-dot').classList.remove('connected');
+  $('ws-label').textContent = 'Disconnected';
+}
+
+function send(obj) {
+  if (ws && ws.readyState === WebSocket.OPEN)
+    ws.send(JSON.stringify(obj));
+}
+
+// ── Message handler ───────────────────────────────
+function handleMsg(d) {
+  if (d.type === 'status')     handleStatus(d);
+  if (d.type === 'log')        handleLog(d.events);
+  if (d.type === 'fp_event')   handleFPEvent(d);
+  if (d.type === 'enroll_started') onEnrollStarted(d);
+  if (d.type === 'enroll_step1_ok') onEnrollStep1();
+  if (d.type === 'enroll_done')    onEnrollDone(d);
+  if (d.type === 'enroll_mismatch') onEnrollMismatch();
+  if (d.type === 'cancelled')  onCancelled();
+  if (d.type === 'delete_result') onDeleteResult(d);
+  if (d.type === 'delete_all_result') onDeleteAllResult(d);
+  if (d.type === 'error')      toast(d.msg, 'error');
+}
+
+// ── Status update ────────────────────────────────
+function handleStatus(d) {
+  $('st-wifi').innerHTML   = d.wifi
+    ? '<span class="badge ok">Connected</span>'
+    : '<span class="badge fail">Offline</span>';
+  $('st-rssi').textContent  = d.rssi ? d.rssi + ' dBm' : '---';
+  $('st-ip').textContent    = d.ip || '---';
+  $('st-sensor').innerHTML  = d.fp_ready
+    ? '<span class="badge ok">Ready</span>'
+    : '<span class="badge fail">Not found</span>';
+  $('st-mode').innerHTML    = `<span class="badge idle">${(d.mode||'home').toUpperCase()}</span>`;
+  $('st-time').textContent  = d.time || '---';
+  $('m-enrolled').textContent = d.fp_count ?? '--';
+
+  // Uptime
+  if (d.uptime != null) {
+    const h = Math.floor(d.uptime/3600);
+    const m = Math.floor((d.uptime%3600)/60);
+    const s = d.uptime%60;
+    $('st-uptime').textContent =
+      `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+  }
+
+  // Weather
+  if (d.wx_temp != null) {
+    $('wx-temp').textContent = d.wx_temp + '°C';
+    $('wx-desc').textContent = d.wx_desc || '';
+    $('wx-hum').textContent  = d.wx_hum ? 'Humidity: ' + d.wx_hum + '%' : '';
+  }
+
+  // BTC
+  if (d.btc) {
+    $('btc-price').textContent = '$' + Number(d.btc).toLocaleString();
+    const chg = d.btc_chg;
+    $('btc-chg').style.color = chg >= 0 ? 'var(--green)' : 'var(--red)';
+    $('btc-chg').textContent = (chg >= 0 ? '+' : '') + chg.toFixed(2) + '%';
+  }
+
+  // FP idle state if home
+  if (d.mode === 'home' && d.fp_ready && !enrolling) setFPReady();
+}
+
+// ── Event log ────────────────────────────────────
+function handleLog(events) {
+  if (!events || !events.length) return;
+  const tbody = $('log-body');
+  tbody.innerHTML = '';
+  events.forEach(ev => addLogRow(ev));
+}
+
+function addLogRow(ev) {
+  const tbody = $('log-body');
+  // Remove placeholder
+  const ph = tbody.querySelector('td[colspan]');
+  if (ph) ph.closest('tr').remove();
+
+  const colors = {
+    match:           'var(--green)',
+    nomatch:         'var(--red)',
+    enrolled:        'var(--amber)',
+    enroll_mismatch: 'var(--red)',
+    enroll_failed:   'var(--red)',
+    error:           'var(--red)',
+  };
+  const labels = {
+    match:           '✓ Match',
+    nomatch:         '✕ No match',
+    enrolled:        '+ Enrolled',
+    enroll_mismatch: '✕ Mismatch',
+    enroll_failed:   '✕ Enroll fail',
+    error:           '! Error',
+  };
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td>${ev.time || '--'}</td>
+    <td style="color:${colors[ev.event]||'var(--lgray)'}">
+      ${labels[ev.event]||ev.event}
+    </td>
+    <td>${ev.id >= 0 ? ev.id : '—'}</td>
+    <td>${ev.conf > 0 ? ev.conf+'%' : '—'}</td>
+  `;
+  tbody.prepend(tr);
+}
+
+function handleFPEvent(d) {
+  addLogRow({ time: d.time, event: d.event, id: d.id, conf: d.confidence });
+
+  if (d.event === 'match') {
+    scanning++; matched++;
+    setFPResult(true, d.id, d.confidence);
+    toast(`Match: ID ${d.id}  (${d.confidence}%)`, 'ok');
+  } else if (d.event === 'nomatch') {
+    scanning++; denied++;
+    setFPResult(false);
+    toast('No fingerprint match', 'warn');
+  } else if (d.event === 'enrolled') {
+    toast(`Enrolled as ID ${d.id}`, 'ok');
+    send({ cmd: 'get_status' });
+  }
+
+  $('m-scans').textContent   = scanning;
+  $('m-matched').textContent = matched;
+  $('m-denied').textContent  = denied;
+}
+
+// ── Enroll flow ───────────────────────────────────
+function startEnroll() {
+  const id = parseInt($('enroll-id').value);
+  if (!id || id < 1 || id > 127) return toast('Enter valid ID (1–127)', 'warn');
+  send({ cmd: 'enroll_start', id });
+}
+
+function onEnrollStarted(d) {
+  enrolling  = true;
+  enrollStep = 0;
+  $('btn-enroll').disabled = true;
+  $('btn-cancel').disabled = false;
+  setFPEnrolling(0, d.id);
+  $('step-0').className = 'step active';
+  $('step-1').className = 'step';
+  $('step-msg').textContent = `Step 1: Place finger on sensor (Slot ${d.id})`;
+  toast(`Enrolling ID ${d.id} — place finger`, 'warn');
+}
+
+function onEnrollStep1() {
+  enrollStep = 1;
+  $('step-0').className = 'step done';
+  $('step-1').className = 'step active';
+  $('step-msg').textContent = 'Step 2: Lift finger, then place again to confirm';
+  toast('First scan OK — place again', 'warn');
+}
+
+function onEnrollDone(d) {
+  enrolling = false;
+  $('btn-enroll').disabled = false;
+  $('btn-cancel').disabled = true;
+  $('step-0').className = 'step done';
+  $('step-1').className = 'step done';
+  $('step-msg').textContent = `Enrolled as ID ${d.id}`;
+  setFPResult(true, d.id, 100);
+  toast(`Enrolled as ID ${d.id}!`, 'ok');
+  send({ cmd: 'get_status' });
+}
+
+function onEnrollMismatch() {
+  $('step-0').className = 'step';
+  $('step-1').className = 'step';
+  enrollStep = 0;
+  $('step-msg').textContent = 'Fingers did not match — try again from step 1';
+  toast('Fingerprints did not match', 'error');
+  setFPEnrolling(0, parseInt($('enroll-id').value));
+}
+
+function cancelEnroll() {
+  send({ cmd: 'cancel' });
+}
+
+function onCancelled() {
+  enrolling = false;
+  $('btn-enroll').disabled = false;
+  $('btn-cancel').disabled = true;
+  $('step-0').className = 'step';
+  $('step-1').className = 'step';
+  $('step-msg').textContent = 'Cancelled';
+  setFPReady();
+  toast('Enrol cancelled', 'warn');
+}
+
+// ── Delete ────────────────────────────────────────
+function deleteOne() {
+  const id = parseInt($('del-id').value);
+  if (!id || id < 1 || id > 127) return toast('Enter valid ID', 'warn');
+  if (!confirm(`Delete fingerprint ID ${id}?`)) return;
+  send({ cmd: 'delete', id });
+}
+
+function onDeleteResult(d) {
+  if (d.success) toast(`Deleted ID ${d.id}`, 'ok');
+  else toast(`Failed to delete ID ${d.id}`, 'error');
+}
+
+function deleteAll() {
+  if (!confirm('Delete ALL enrolled fingerprints? This cannot be undone.')) return;
+  send({ cmd: 'delete_all' });
+}
+
+function onDeleteAllResult(d) {
+  if (d.success) { toast('All fingerprints deleted', 'ok'); send({ cmd:'get_status' }); }
+  else toast('Delete all failed', 'error');
+}
+
+// ── Fingerprint SVG state ─────────────────────────
+const rings = () => document.querySelectorAll('#fp-rings path, #fp-rings circle');
+
+function setFPIdle() {
+  rings().forEach(r => r.setAttribute('stroke', '#2a2a44'));
+  $('scan-line').setAttribute('stroke', 'transparent');
+  $('fp-svg').classList.remove('pulsing');
+  $('fp-status-text').innerHTML = 'Waiting for<br>connection';
+}
+
+function setFPReady() {
+  rings().forEach(r => r.setAttribute('stroke', '#2a5c6a'));
+  $('scan-line').setAttribute('stroke', 'transparent');
+  $('fp-svg').classList.remove('pulsing');
+  $('fp-status-text').innerHTML = '<b>Ready</b><br>Touch sensor to scan';
+  setTimeout(() => {
+    if (!enrolling) rings().forEach(r => r.setAttribute('stroke', 'var(--cyan)'));
+    $('fp-svg').classList.add('pulsing');
+  }, 300);
+}
+
+function setFPEnrolling(step, id) {
+  rings().forEach(r => r.setAttribute('stroke', 'var(--amber)'));
+  $('scan-line').setAttribute('stroke', 'var(--amber)');
+  $('fp-svg').classList.add('pulsing');
+  $('fp-status-text').innerHTML =
+    `<b style="color:var(--amber)">Enrolling</b><br>ID ${id} · Step ${step+1} of 2`;
+}
+
+function setFPResult(ok, id = 0, conf = 0) {
+  const col = ok ? 'var(--green)' : 'var(--red)';
+  rings().forEach(r => r.setAttribute('stroke', col));
+  $('scan-line').setAttribute('stroke', 'transparent');
+  $('fp-svg').classList.remove('pulsing');
+  if (ok) {
+    $('fp-status-text').innerHTML =
+      `<b style="color:var(--green)">✓ Match</b><br>ID ${id} · ${conf}%`;
+  } else {
+    $('fp-status-text').innerHTML =
+      `<b style="color:var(--red)">✕ No match</b><br>Not registered`;
+  }
+  setTimeout(setFPReady, 3000);
+}
+
+function clearLog() {
+  $('log-body').innerHTML = `
+    <tr><td colspan="4" style="color:var(--gray);text-align:center;padding:1.5rem;">
+      Log cleared
+    </td></tr>`;
+}
+
+// Auto-connect on load
+window.addEventListener('load', () => {
+  // Poll status every 10s if connected
+  setInterval(() => { if (ws && ws.readyState===WebSocket.OPEN) send({cmd:'get_status'}); }, 10000);
+});
+</script>
+</body>
+</html>
